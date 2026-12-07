@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+import mesa
+
 from .ontology import ONTOLOGY_NAME
 
 
@@ -57,18 +59,21 @@ class ACLMessage:
         )
 
 
-class MessageAgent:
+class MessageAgent(mesa.Agent):
     """The Message agent (message space): delivers, times and logs all messages.
 
     Agents may address each other directly; the Message agent keeps the
     communication healthy: it routes messages, rejects messages to unknown
-    agents and records every message for monitoring.
+    agents and records every message for monitoring. Mesa has no agent
+    communication standard, so this FIPA ACL layer is built on top of it.
     """
 
     name = "MessageAgent"
+    agent_type = "message"
     MAX_ROUNDS = 50   # protects against endless conversations within one day
 
-    def __init__(self, log_citizen_messages: bool = False):
+    def __init__(self, model, log_citizen_messages: bool = False):
+        super().__init__(model)
         self.agents: dict[str, Any] = {}
         self.queue: deque[ACLMessage] = deque()
         self.log: list[dict] = []

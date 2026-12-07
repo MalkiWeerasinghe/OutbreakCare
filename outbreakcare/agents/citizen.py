@@ -30,7 +30,7 @@ class Citizen(Agent):
         self.work_type: str | None = None     # "work" / "school" / None
         self.work_id: int | None = None
         self.work_zone: int = home_zone
-        self.compliant = model.rng.random() < model.settings.compliance
+        self.compliant = model.random.random() < model.settings.compliance
 
         self.state = H.SUSCEPTIBLE
         self.timer = 0
@@ -91,13 +91,13 @@ class Citizen(Agent):
         self.state = H.EXPOSED
         self.infected_day = day
         self.infected_by = source
-        self.timer = _duration(self.model.rng, cfg.LATENT_PERIOD)
+        self.timer = _duration(self.model.random, cfg.LATENT_PERIOD)
 
     def progress(self) -> None:
         """Advance the disease by one day (natural history of COVID-19)."""
         if self.state in (H.SUSCEPTIBLE, H.RECOVERED, H.DEAD):
             return
-        rng = self.model.rng
+        rng = self.model.random
         variant = self.model.variant
 
         if self.state == H.CRITICAL:
@@ -155,7 +155,7 @@ class Citizen(Agent):
 
     def _enter(self, state: H, duration) -> None:
         self.state = state
-        self.timer = _duration(self.model.rng, duration)
+        self.timer = _duration(self.model.random, duration)
 
     def _dies_today(self) -> bool:
         if self.placement == Placement.HOSPITAL_ICU:
@@ -165,7 +165,7 @@ class Citizen(Agent):
             p_total = cfg.P_DEATH_CRITICAL_NO_ICU
             days = 5.0
         daily = 1 - (1 - p_total) ** (1 / days)
-        return self.model.rng.random() < daily
+        return self.model.random.random() < daily
 
     def _die(self) -> None:
         self.state = H.DEAD
@@ -181,7 +181,7 @@ class Citizen(Agent):
     def on_symptoms(self) -> None:
         if self.confirmed or self.test_pending:
             return
-        if self.model.rng.random() < self.model.settings.test_seeking:
+        if self.model.random.random() < self.model.settings.test_seeking:
             lab = self.model.directory["lab"][0]
             self.test_pending = True
             self.send(Performative.REQUEST, lab, {"action": "test", "citizen": self.id,

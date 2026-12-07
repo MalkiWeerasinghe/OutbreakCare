@@ -64,7 +64,7 @@ class TestingLab(Agent):
         self.model.blackboard.post("lab_backlog", len(self.queue), self.name, self.day)
 
     def _detect(self, c, pcr: bool) -> bool:
-        rng = self.model.rng
+        rng = self.model.random
         if c.state in INFECTIOUS_STATES:
             return rng.random() < (self.PCR_SENSITIVITY if pcr else self.RAT_SENSITIVITY)
         if c.state == H.EXPOSED:
@@ -219,7 +219,7 @@ class PublicHealthInspector(Agent):
         todo, self.case_queue = self.case_queue[:capacity], self.case_queue[capacity:]
         if not todo:
             return
-        rng = self.model.rng
+        rng = self.model.random
         found: set[int] = set()
         for cid in todo:
             for contact in self.model.known_contacts(cid):

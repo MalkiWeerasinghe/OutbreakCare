@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable
 
+import mesa
+
 from ..messaging import ACLMessage, Performative, new_conversation_id
 from ..ontology import Protocol
 
@@ -11,19 +13,21 @@ if TYPE_CHECKING:
     from ..model import OutbreakModel
 
 
-class Agent:
+class Agent(mesa.Agent):
     """An autonomous agent: perceives (messages, blackboard), decides, acts.
 
-    Agents are situated in the model environment, react to messages
-    (reactive behaviour) and act on their own each day in `step`
+    Built on `mesa.Agent`: Mesa registers the agent with the model, gives it a
+    unique_id and a seeded random generator (`self.random`). On top of Mesa we
+    add a name, FIPA ACL messaging and message handlers. Agents react to
+    messages (reactive behaviour) and act on their own each day in `step`
     (proactive behaviour).
     """
 
     agent_type = "agent"
 
     def __init__(self, name: str, model: "OutbreakModel"):
+        super().__init__(model)
         self.name = name
-        self.model = model
 
     # -- communication -----------------------------------------------------
     def send(self, performative: Performative, receiver: str, content: dict | None = None,

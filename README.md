@@ -7,9 +7,22 @@ cooperate and coordinate** to respond to it.
 The population is synthetic, the health facilities are fictional and all data is simulated.
 This is a teaching and simulation tool for CM3630 Multi-Agent Systems, not a forecasting tool.
 
+## Built with
+
+- **[Mesa](https://mesa.readthedocs.io/)** (agent-based modelling framework): `OutbreakModel` is a
+  `mesa.Model` and every agent is a `mesa.Agent`. Mesa provides agent registration, the seeded
+  random generator, AgentSet activation (`agents_by_type[...].do("step")`) and the `DataCollector`.
+- **Our own layer on top of Mesa**: FIPA ACL messaging and the Message agent, the blackboard,
+  the Contract Net Protocol, the negotiation and the BDI coordinator. Mesa has no agent
+  communication standard, so these are implemented in this project.
+- **Streamlit + Plotly** for the dashboard.
+
 ## Run it
 
-```bash
+From the project folder in PowerShell (using the project's virtual environment):
+
+```powershell
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 streamlit run app.py              # interactive dashboard
 python run_simulation.py          # command-line comparison: coordinated vs not
@@ -103,10 +116,10 @@ are counted.
 outbreakcare/
   config.py           study area, COVID-19 parameters, health-system capacities
   ontology.py         shared ontology (states, placements, policies, protocols)
-  messaging.py        FIPA ACL messages, Message agent, Blackboard
-  model.py            environment, transmission, daily cycle, data collection
+  messaging.py        FIPA ACL messages, Message agent (mesa.Agent), Blackboard
+  model.py            mesa.Model: environment, transmission, daily cycle, DataCollector
   agents/
-    base.py           Agent base class, Contract Net (manager role)
+    base.py           Agent base class (extends mesa.Agent), Contract Net (manager role)
     citizen.py        Citizen agent and COVID-19 disease progression
     public_health.py  Testing Lab, MOH Office, Public Health Inspector
     facilities.py     Hospital, Intermediate Care Centre, Quarantine Centre, Ambulance

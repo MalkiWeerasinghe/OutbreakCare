@@ -82,7 +82,7 @@ class Hospital(Agent):
         self.model.stats["admissions_today"] += 1
         return True
 
-    def remove(self, cid: int) -> None:
+    def release_bed(self, cid: int) -> None:
         self.ward.discard(cid)
         self.icu.discard(cid)
         self.seeking_transfer.discard(cid)
@@ -93,14 +93,14 @@ class Hospital(Agent):
         for cid in list(self.ward | self.icu):
             c = self.model.citizens[cid]
             if c.facility != self.name:
-                self.remove(cid)
+                self.release_bed(cid)
             elif c.state == H.DEAD:
-                self.remove(cid)
+                self.release_bed(cid)
                 c.facility = None
                 self.send(Performative.INFORM, moh, {"type": "death", "citizen": cid, "where": self.name},
                           Protocol.INFORM)
             elif c.state == H.RECOVERED:
-                self.remove(cid)
+                self.release_bed(cid)
                 c.facility = None
                 c.placement = Placement.COMMUNITY
                 self.send(Performative.INFORM, moh, {"type": "discharge", "citizen": cid}, Protocol.INFORM)
@@ -132,7 +132,7 @@ class Hospital(Agent):
 
     def _transferred(self, cid: int) -> None:
         self.model.stats["icu_transfers"] += 1
-        self.remove(cid)
+        self.release_bed(cid)
 
 
 class CareCentre(Agent):

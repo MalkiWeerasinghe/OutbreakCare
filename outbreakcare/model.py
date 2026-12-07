@@ -7,6 +7,7 @@ import random
 from collections import defaultdict
 from dataclasses import dataclass
 
+import mesa
 import numpy as np
 import pandas as pd
 
@@ -37,14 +38,22 @@ def poisson(rng: random.Random, lam: float) -> int:
         k += 1
 
 
-class OutbreakModel:
+class OutbreakModel(mesa.Model):
+    """The Mesa model: owns the environment (areas, households, workplaces,
+    markets), every agent, the message space and the blackboard.
+
+    Mesa provides agent registration (`self.agents`, `self.agents_by_type`),
+    the seeded random generator (`self.random`), step counting and the
+    DataCollector. The daily cycle activates agent types in a fixed order.
+    """
+
     def __init__(self, settings: cfg.SimulationSettings):
+        super().__init__(seed=settings.random_seed)
         self.settings = settings
         self.variant = cfg.VARIANTS[settings.variant]
-        self.rng = random.Random(settings.random_seed)
         self.day = 0
 
-        self.bus = MessageAgent()
+        self.bus = MessageAgent(self)
         self.blackboard = Blackboard()
         self.blackboard.post("policy", {"level": 0, "label": POLICY_LABELS[PolicyLevel.NORMAL],
                                         "isolated_zones": []}, "init", 0)
@@ -56,14 +65,15 @@ class OutbreakModel:
         self._build_health_system()
         self._seed_infection()
 
-        self.history: list[dict] = []
+        self.datacollector: mesa.DataCollector | None = None
+        self.current: dict = {}
         self.zone_history: list[list[int]] = []
         self.state_snapshots: list[np.ndarray] = []
         self.placement_snapshots: list[np.ndarray] = []
 
     # ------------------------------------------------------------------ setup
     def _build_population(self) -> None:
-        rng = self.rng
+        rng = self.random
         self.citizens: list[Citizen] = []
         self.households: dict[int, list[int]] = {}
         self.zone_residents: dict[int, list[Citizen]] = defaultdict(list)
@@ -152,7 +162,7 @@ class OutbreakModel:
 
     def _seed_infection(self) -> None:
         pool = [c for c in self.zone_residents[self.settings.seed_zone] if c.age_group in (1, 2)]
-        for c in self.rng.sample(pool, min(self.settings.seed_cases, len(pool))):
+        for c in self.random.sample(pool, min(self.settings.seed_cases, len(pool))):
             c.infect(0, -1)
             c.timer = 1
         self.active = {c.id for c in self.citizens if c.state != H.SUSCEPTIBLE}
@@ -170,7 +180,7 @@ class OutbreakModel:
         contacts = [m for m in self.households[c.household] if m != cid]
         if c.work_type is not None:
             group = [m for m in self.groups[c.work_type][c.work_id] if m != cid]
-            contacts += self.rng.sample(group, min(6, len(group)))
+            contacts += self.random.sample(group, min(6, len(group)))
         return contacts
 
     def release_from_facility(self, c: Citizen) -> None:
@@ -178,7 +188,7 @@ class OutbreakModel:
             return
         fac = self.facility_by_name.get(c.facility)
         if isinstance(fac, Hospital):
-            fac.remove(c.id)
+            fac.release_bed(c.id)
         elif isinstance(fac, CareCentre):
             fac.residents.pop(c.id, None)
         c.facility = None
@@ -193,7 +203,7 @@ class OutbreakModel:
 
     # ------------------------------------------------------------- transmission
     def _transmission(self) -> None:
-        rng = self.rng
+        rng = self.random
         policy = self.blackboard.read("policy")
         effects = POLICY_EFFECTS[PolicyLevel(policy["level"])]
         comp = self.settings.compliance
@@ -282,42 +292,39 @@ class OutbreakModel:
 
     # ------------------------------------------------------------- daily cycle
     def step(self) -> None:
+        """One simulated day. Agent types are activated in a fixed order through
+        Mesa AgentSets, and the Message agent delivers messages between phases."""
         self.bus.day = self.day
         for k in list(self.stats):
             if k.endswith("_today"):
                 self.stats[k] = 0
+        citizens = self.agents_by_type[Citizen]
 
-        for c in self.citizens:
-            if c.placement in (Placement.HOME_ISOLATION, Placement.HOME_QUARANTINE):
-                c.end_home_placement_if_due()
+        citizens.select(lambda c: c.placement in (Placement.HOME_ISOLATION, Placement.HOME_QUARANTINE)
+                        ).do("end_home_placement_if_due")
 
         # 1. environment: people mix and the virus spreads
         self._transmission()
 
         # 2. disease progresses; symptomatic citizens request tests
-        for cid in list(self.active):
-            c = self.citizens[cid]
-            c.progress()
-            if c.state in (H.RECOVERED, H.DEAD):
-                self.active.discard(cid)
+        sick = citizens.select(lambda c: H.EXPOSED <= c.state <= H.CRITICAL)
+        sick.do("progress")
+        self.active = {c.id for c in sick if H.EXPOSED <= c.state <= H.CRITICAL}
         self.bus.dispatch()
 
         # 3. facilities discharge / move patients, ambulances get ready
-        for a in self.hospitals + self.iccs + self.qcs + self.ambulances:
-            a.step()
+        for agent_type in (Hospital, CareCentre, QuarantineCentre, Ambulance):
+            self.agents_by_type[agent_type].do("step")
         self.bus.dispatch()
 
         # 4. severe patients at home call an ambulance (Contract Net for a bed)
-        for cid in list(self.active):
-            c = self.citizens[cid]
-            if c.state in (H.SEVERE, H.CRITICAL) and not c.in_hospital:
-                c.seek_care()
-                self.bus.dispatch()
+        for c in sick.select(lambda c: c.state in (H.SEVERE, H.CRITICAL) and not c.in_hospital):
+            c.seek_care()
+            self.bus.dispatch()
 
-        # 5. lab -> MOH -> PHIs -> quarantine; vaccination negotiation
-        for group in (self.labs, [self.moh], self.phis, [self.surveillance], [self.coordinator]):
-            for a in group:
-                a.step()
+        # 5. lab -> MOH -> PHIs -> surveillance -> coordinator (vaccine negotiation runs inside)
+        for agent_type in (TestingLab, MOHOffice, PublicHealthInspector, SurveillanceAgent, RegionalCoordinator):
+            self.agents_by_type[agent_type].do("step")
             self.bus.dispatch()
 
         self._collect()
@@ -376,13 +383,17 @@ class OutbreakModel:
         for h in self.hospitals:
             row[f"ward:{h.name}"] = len(h.ward)
             row[f"icu:{h.name}"] = len(h.icu)
-        self.history.append(row)
+        self.current = row
+        if self.datacollector is None:   # Mesa DataCollector: one model reporter per metric
+            self.datacollector = mesa.DataCollector(
+                model_reporters={key: (lambda m, key=key: m.current[key]) for key in row})
+        self.datacollector.collect(self)
 
     def result(self) -> "SimulationResult":
-        ts = pd.DataFrame(self.history)
+        ts = self.datacollector.get_model_vars_dataframe().reset_index(drop=True)
         zones = pd.DataFrame(self.zone_history, columns=[z["name"] for z in cfg.ZONES])
         zones.insert(0, "day", ts["day"])
-        last = self.history[-1]
+        last = ts.iloc[-1]
         summary = {
             "Total infections": int(self.n_citizens - last["susceptible"]),
             "Attack rate": (self.n_citizens - last["susceptible"]) / self.n_citizens,

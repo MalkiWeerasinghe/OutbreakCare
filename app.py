@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-import time
-
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from charts import (AQUA, BLUE, GRID, INK, INK2, NEUTRAL, ORANGE, SEQ_BLUE, add_policy_bands,
+                    map_figure, style)
 from outbreakcare import SimulationSettings, run_simulation
 from outbreakcare import config as cfg
 
 st.set_page_config(page_title="OutbreakCare - COVID-19 MAS", page_icon="🦠", layout="wide")
 
-from charts import (AQUA, BLUE, GRID, INK, INK2, NEUTRAL, ORANGE, SEQ_BLUE, add_policy_bands,
-                    map_figure, style)
+PLAY_INTERVAL = 0.6   # seconds between animation frames
+PLAY_STEP = 1         # days advanced per frame
 
 
 @st.cache_data(show_spinner=False)
@@ -60,7 +60,7 @@ st.title("OutbreakCare: COVID-19 response in Colombo DS Division")
 st.caption(f"{cfg.AREA_NAME} · {s.variant} ({cfg.VARIANTS[s.variant].note}) · "
            f"{'Coordinated multi-agent response' if s.coordinated else 'No coordination between agents'} · "
            f"synthetic population of {len(res.home_zone):,} agents, 1 agent = {scale} residents · "
-           "fictional facilities, simulated data")
+           "fictional facilities, simulated data · built with Mesa")
 
 k = res.summary
 c1, c2, c3, c4, c5 = st.columns(5)
@@ -104,23 +104,46 @@ with tab_map:
     st.caption("Schematic map of the 9 areas of Colombo DS Division. Each dot is one citizen agent "
                f"(= {scale} residents). Black symbols: ✚ hospital, ■ intermediate care centre, "
                "◆ quarantine centre, ▲ lab. Dotted orange border = zone isolated by the coordinator.")
-    left, right = st.columns([3, 1])
     last_day = len(ts) - 1
-    ctrl1, ctrl2 = left.columns([5, 1])
-    day = ctrl1.slider("Day", 0, last_day, min(30, last_day), key="day")
-    play = ctrl2.button("▶ Play", width="stretch")
-    map_slot = left.empty()
-    panel_slot = right.container()
-    if play:
-        panel = right.empty()
-        for d in range(day, last_day + 1, 2):
-            map_slot.plotly_chart(map_figure(res, d), width="stretch", key=f"map{d}")
-            with panel.container():
-                day_panel(d, st)
-            time.sleep(0.05)
-    else:
-        map_slot.plotly_chart(map_figure(res, day), width="stretch")
-        day_panel(day, panel_slot)
+    st.session_state.setdefault("playing", False)
+    st.session_state.setdefault("day", min(30, last_day))
+    st.session_state.day = min(st.session_state.day, last_day)   # a shorter new run
+    if submitted:
+        st.session_state.playing = False
+
+    def toggle_play() -> None:
+        if not st.session_state.playing and st.session_state.day >= last_day:
+            st.session_state.day = 0            # play again from the start
+        st.session_state.playing = not st.session_state.playing
+        st.session_state.restart_timer = True
+
+    def reset_day() -> None:
+        st.session_state.playing = False
+        st.session_state.day = 0
+        st.session_state.restart_timer = True
+
+    # Only this fragment reruns while playing: every tick it moves the day forward,
+    # so the animation can be paused, resumed or scrubbed at any time.
+    @st.fragment(run_every=PLAY_INTERVAL if st.session_state.playing else None)
+    def map_view() -> None:
+        if st.session_state.pop("restart_timer", False):
+            st.rerun()                          # full rerun so the timer starts / stops
+        if st.session_state.playing:
+            if st.session_state.day >= last_day:
+                st.session_state.playing = False
+                st.rerun()                      # reached the end: stop the timer
+            st.session_state.day = min(last_day, st.session_state.day + PLAY_STEP)
+
+        left, right = st.columns([3, 1])
+        ctrl1, ctrl2, ctrl3 = left.columns([6, 1, 1], vertical_alignment="bottom")
+        ctrl1.slider("Day", 0, last_day, key="day")
+        ctrl2.button("⏸ Pause" if st.session_state.playing else "▶ Play", width="stretch",
+                     type="primary", on_click=toggle_play)
+        ctrl3.button("⏮ Reset", width="stretch", on_click=reset_day)
+        left.plotly_chart(map_figure(res, st.session_state.day), width="stretch", key="map")
+        day_panel(st.session_state.day, right)
+
+    map_view()
 
 # ---- epidemic ---------------------------------------------------------------------
 with tab_epi:
