@@ -13,6 +13,11 @@ from ..ontology import HealthState as H, Placement, Protocol
 from .base import Agent
 
 
+_MILD = int(H.MILD)
+_STAY_HOME = frozenset({int(H.SEVERE), int(H.CRITICAL), int(H.DEAD)})
+_IN_FACILITY = int(Placement.QUARANTINE_CENTRE)     # this and above: kept in a facility
+
+
 def _duration(rng, mean_sd) -> int:
     mean, sd = mean_sd
     return max(1, int(round(rng.gauss(mean, sd))))
@@ -75,16 +80,14 @@ class Citizen(Agent):
         return 0.0
 
     def goes_out(self) -> bool:
-        """Does the citizen leave home today?"""
-        if not self.alive or self.in_facility:
-            return False
-        if self.state in (H.SEVERE, H.CRITICAL):
-            return False
-        if self.placement in (Placement.HOME_ISOLATION, Placement.HOME_QUARANTINE):
+        """Does the citizen leave home today? (Called for every citizen every day, so it
+        compares plain ints: same rules as the enum names in the comments.)"""
+        state, placement = self.state, self.placement
+        if placement >= _IN_FACILITY or state in _STAY_HOME:
+            return False            # kept in a facility, or severe, critical or dead
+        if placement:               # home isolation / home quarantine
             return not self.compliant
-        if self.state == H.MILD and self.compliant:
-            return False            # stays home when sick
-        return True
+        return not (state == _MILD and self.compliant)   # compliant mild cases stay home
 
     # -- disease progression -------------------------------------------------
     def infect(self, day: int, source: int) -> None:

@@ -390,8 +390,6 @@ class OutbreakModel(mesa.Model):
         for k in list(self.stats):
             if k.endswith("_today"):
                 self.stats[k] = 0
-        citizens = self.agents_by_type[Citizen]
-
         for c in self.citizens:
             if c.placement in (Placement.HOME_ISOLATION, Placement.HOME_QUARANTINE):
                 c.end_home_placement_if_due()
@@ -400,8 +398,13 @@ class OutbreakModel(mesa.Model):
         self._transmission()
 
         # 2. disease progresses; symptomatic citizens request tests
-        sick = citizens.select(lambda c: H.EXPOSED <= c.state <= H.CRITICAL)
-        sick.do("progress")
+        # Every infected citizen is in self.active (infections only start in _transmission and
+        # _seed_infection), so the sick are found there instead of checking all citizens. Sorting
+        # by id keeps the citizens' creation order, so the random draws come in the same order.
+        sick = [c for c in map(self.citizens.__getitem__, sorted(self.active))
+                if H.EXPOSED <= c.state <= H.CRITICAL]
+        for c in sick:
+            c.progress()
         self.active = {c.id for c in sick if H.EXPOSED <= c.state <= H.CRITICAL}
         self.bus.dispatch()
 
@@ -411,7 +414,7 @@ class OutbreakModel(mesa.Model):
         self.bus.dispatch()
 
         # 4. severe patients at home call an ambulance (Contract Net for a bed)
-        for c in sick.select(lambda c: c.state in (H.SEVERE, H.CRITICAL) and not c.in_hospital):
+        for c in [c for c in sick if c.state in (H.SEVERE, H.CRITICAL) and not c.in_hospital]:
             c.seek_care()
             self.bus.dispatch()
 
@@ -438,8 +441,10 @@ class OutbreakModel(mesa.Model):
 
     # ------------------------------------------------------------- data
     def _collect(self) -> None:
-        states = np.fromiter((int(c.state) for c in self.citizens), dtype=np.int8, count=self.n_citizens)
-        places = np.fromiter((int(c.placement) for c in self.citizens), dtype=np.int8, count=self.n_citizens)
+        cs = self.citizens
+        states = np.array([c.state for c in cs], dtype=np.int8)
+        places = np.array([c.placement for c in cs], dtype=np.int8)
+        vaccinated = sum([c.vaccinated_day >= 0 for c in cs])
         self.state_snapshots.append(states)
         self.placement_snapshots.append(places)
         counts = np.bincount(states, minlength=9)
@@ -472,7 +477,7 @@ class OutbreakModel(mesa.Model):
             "home_quarantine": int(pcounts[Placement.HOME_QUARANTINE]),
             "quarantine_centre": int(pcounts[Placement.QUARANTINE_CENTRE]),
             "care_centre": int(pcounts[Placement.CARE_CENTRE]),
-            "vaccinated": sum(1 for c in self.citizens if c.vaccinated_day >= 0),
+            "vaccinated": vaccinated,
             "policy_level": int(policy["level"]),
             "policy": policy["label"],
             "isolated_zones": ", ".join(cfg.ZONES[z]["name"] for z in policy.get("isolated_zones", [])),

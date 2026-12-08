@@ -58,9 +58,29 @@ if st.session_state.get("presenting"):
     st.stop()
 
 
-@st.cache_data(show_spinner=False)
-def simulate(settings: SimulationSettings):
-    return run_simulation(settings)
+@st.cache_resource
+def _runs() -> dict:
+    """Finished runs, shared by every browser session; the app only reads them. (st.cache_data
+    cannot be used: it forbids updating the progress bar from inside the cached call.)"""
+    return {}
+
+
+def simulate(settings: SimulationSettings, label: str = "Agents are simulating the outbreak"):
+    """Run a simulation once per settings, with a progress bar while a new run is computed."""
+    runs, key = _runs(), repr(settings)       # the repr lists every setting
+    if key not in runs:
+        bar = st.empty()
+
+        def on_day(day: int, days: int) -> None:
+            if day % 5 == 0 or day == days:
+                bar.progress(day / days, f"{label}: day {day} of {days}")
+        try:
+            runs[key] = run_simulation(settings, on_day)
+        finally:
+            bar.empty()
+        while len(runs) > 20:                 # keep memory bounded: drop the oldest run
+            runs.pop(next(iter(runs)))
+    return runs[key]
 
 
 # ---- sidebar ---------------------------------------------------------------
@@ -134,9 +154,8 @@ if submitted or "base_settings" not in st.session_state:
     st.session_state.interventions = []
 wanted = replace(st.session_state.base_settings, interventions=tuple(st.session_state.interventions))
 if st.session_state.get("run_settings") != wanted:
-    with st.spinner("Agents are simulating the outbreak..."):
-        st.session_state.result = simulate(wanted)
-        st.session_state.run_settings = wanted
+    st.session_state.result = simulate(wanted)
+    st.session_state.run_settings = wanted
 res = st.session_state.result
 s = st.session_state.run_settings
 sidebar_changed = settings != st.session_state.base_settings
@@ -381,9 +400,9 @@ with tab_compare:
     st.markdown("Runs the **same outbreak** (same settings and random seed) twice: once with the agents "
                 "coordinating and once without, to show what the multi-agent coordination adds.")
     if st.button("Run comparison", type="primary"):
-        with st.spinner("Running both scenarios..."):
-            st.session_state.compare = (s, simulate(replace(s, coordinated=True)),
-                                        simulate(replace(s, coordinated=False)))
+        st.session_state.compare = (
+            s, simulate(replace(s, coordinated=True), "Run 1 of 2, with coordination"),
+            simulate(replace(s, coordinated=False), "Run 2 of 2, without coordination"))
     if "compare" in st.session_state and st.session_state.compare[0] != s:
         del st.session_state.compare
         st.info("The settings have changed since the last comparison. Press **Run comparison** to compare "
