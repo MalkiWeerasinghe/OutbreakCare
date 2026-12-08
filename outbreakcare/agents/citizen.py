@@ -182,7 +182,7 @@ class Citizen(Agent):
         if self.confirmed or self.test_pending:
             return
         if self.model.random.random() < self.model.settings.test_seeking:
-            lab = self.model.directory["lab"][0]
+            lab = self.model.pick_lab()
             self.test_pending = True
             self.send(Performative.REQUEST, lab, {"action": "test", "citizen": self.id,
                                                    "priority": 0, "reason": "symptoms"})

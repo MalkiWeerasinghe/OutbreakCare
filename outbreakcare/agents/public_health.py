@@ -163,10 +163,9 @@ class MOHOffice(Agent):
             # 2. Move mild, higher-risk confirmed cases to the intermediate care centre
             candidates = [case["citizen"] for case in self.new_cases
                           if case["age_group"] >= 2 or case["symptomatic"]]
-            for icc in self.model.directory["icc"]:
-                if candidates:
-                    self.send(Performative.REQUEST, icc, {"action": "admit", "citizens": candidates})
-                    break
+            icc = self.model.pick_centre(self.model.iccs)
+            if candidates and icc is not None:
+                self.send(Performative.REQUEST, icc, {"action": "admit", "citizens": candidates})
 
         # 3. Weekly vaccine request (opens a negotiation)
         s = self.model.settings
@@ -215,7 +214,7 @@ class PublicHealthInspector(Agent):
             self.send(Performative.INFORM, c.name, {"type": "quarantine-order"}, Protocol.INFORM)
 
     def step(self) -> None:
-        capacity = cfg.PHI_CASES_PER_DAY
+        capacity = self.model.phi_cases_per_day
         todo, self.case_queue = self.case_queue[:capacity], self.case_queue[capacity:]
         if not todo:
             return
@@ -229,10 +228,13 @@ class PublicHealthInspector(Agent):
         self.model.stats["contacts_traced"] += len(found)
         if not found:
             return
-        qc = self.model.directory["qc"][0]
-        self.send(Performative.REQUEST, qc, {"action": "admit", "citizens": found})
-        lab = self.model.directory["lab"][0]
-        self.send(Performative.REQUEST, lab, {"action": "test", "citizens": found, "priority": 1})
+        qc = self.model.pick_centre(self.model.qcs)
+        if qc is not None:
+            self.send(Performative.REQUEST, qc, {"action": "admit", "citizens": found})
+        else:
+            self._home_quarantine(found)        # no quarantine centre with space
+        self.send(Performative.REQUEST, self.model.pick_lab(),
+                  {"action": "test", "citizens": found, "priority": 1})
 
     @staticmethod
     def _can_quarantine(c) -> bool:

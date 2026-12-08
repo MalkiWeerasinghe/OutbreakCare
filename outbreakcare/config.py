@@ -93,26 +93,35 @@ VACCINE_INFECTION_PROTECTION = 0.55
 VACCINE_SEVERE_PROTECTION = 0.85
 
 # ---------------------------------------------------------------------------
-# Health system (capacities are already scaled to the 1-in-50 sample)
-# Facilities are fictional.
+# Health system. Facilities are fictional. The user chooses how many of each
+# there are (SimulationSettings); sites are taken from these lists in order.
 # ---------------------------------------------------------------------------
-HOSPITALS = [
-    {"name": "Central City Hospital", "zone": 2, "ward_beds": 20, "icu_beds": 4},
-    {"name": "Harbour Base Hospital", "zone": 7, "ward_beds": 10, "icu_beds": 2},
-]
-INTERMEDIATE_CARE_CENTRES = [
-    {"name": "Fort Intermediate Care Centre", "zone": 0, "beds": 25},
-]
-QUARANTINE_CENTRES = [
-    {"name": "Hulftsdorp Quarantine Centre", "zone": 4, "beds": 40},
-]
-LABS = [
-    {"name": "City PCR Laboratory", "zone": 5, "pcr_per_day": 50, "rat_per_day": 40},
-]
-N_AMBULANCES = 3
-AMBULANCE_TRIPS_PER_DAY = 6
-N_PHI = 3                       # each PHI covers 3 zones
-PHI_CASES_PER_DAY = 5           # cases each PHI can investigate per day
+HOSPITAL_SITES = [("Central", 2), ("Harbour", 7), ("Kotahena", 6), ("Fort", 0)]       # (name, zone)
+LAB_SITES = [("City", 5), ("Port", 7), ("Central", 1)]
+CARE_CENTRE_SITES = [("Fort", 0), ("Kotahena", 6), ("Grandpass", 8)]
+QUARANTINE_SITES = [("Hulftsdorp", 4), ("SlaveIsland", 1), ("Dematagoda", 5)]
+AMBULANCE_BASES = [2, 7, 0, 6, 4, 8, 1, 5]                                           # zones
+
+LIMITS = {"phi": 9, "ambulances": 8, "hospitals": len(HOSPITAL_SITES), "labs": len(LAB_SITES),
+          "care_centres": len(CARE_CENTRE_SITES), "quarantine_centres": len(QUARANTINE_SITES)}
+
+# Workload one agent can handle, in real-world units. Each PHI or ambulance agent
+# stands for a team / fleet, so it scales with the population sample.
+PHI_TEAM_CASES_PER_DAY = 250        # cases a PHI team can investigate per day
+AMBULANCE_UNIT_TRIPS_PER_DAY = 300  # patient trips an ambulance unit can make per day
+RAT_SHARE_OF_PCR = 0.8              # rapid antigen tests per lab = 80% of its PCR capacity
+
+# Changes a user can make while the outbreak is running ("step in"): key -> label
+INTERVENTIONS = {
+    "hospital": "Open a new hospital",
+    "phi": "Add a PHI team",
+    "ambulance": "Add an ambulance unit",
+    "lab": "Open a testing lab",
+    "icc": "Open a care centre",
+    "qc": "Open a quarantine centre",
+    "doses": "Double the weekly vaccine doses",
+}
+
 CONTACT_TRACING_SUCCESS = 0.70  # chance a known contact is found
 QUARANTINE_DAYS = 14
 ISOLATION_DAYS = 10
@@ -120,7 +129,11 @@ ISOLATION_DAYS = 10
 
 @dataclass
 class SimulationSettings:
-    """User-adjustable settings (exposed in the dashboard)."""
+    """User-adjustable settings (exposed in the dashboard).
+
+    Health-system capacities are in real-world units; the model converts them
+    to the agent scale (1 agent = `people_per_agent` residents).
+    """
     variant: str = "Delta (2021)"
     days: int = 150
     seed_cases: int = 8
@@ -130,6 +143,28 @@ class SimulationSettings:
     coordinated: bool = True          # False = agents act without coordination
     vaccination: bool = True
     vaccination_start_day: int = 60
-    vaccine_doses_per_week: int = 120  # scaled doses (=6,000 real)
     random_seed: int = 42
+
+    # population detail
+    people_per_agent: int = SCALE     # 25, 50 or 100 residents per citizen agent
+
+    # health system resources (real-world units)
+    n_phi: int = 3                    # PHI teams
+    n_ambulances: int = 3             # ambulance units
+    n_hospitals: int = 2
+    ward_beds_per_hospital: int = 750
+    icu_beds_per_hospital: int = 150
+    n_labs: int = 1
+    pcr_tests_per_lab: int = 2500     # per day
+    n_care_centres: int = 1
+    beds_per_care_centre: int = 1250
+    n_quarantine_centres: int = 1
+    beds_per_quarantine_centre: int = 2000
+    vaccine_doses_per_week: int = 6000
+    # changes made during the run: ((day, intervention key), ...), applied at the start of that day
+    interventions: tuple = ()
     extra: dict = field(default_factory=dict)
+
+    def to_agents(self, real: float) -> int:
+        """Convert a real-world quantity to agent units (at least 1 if real > 0)."""
+        return 0 if real <= 0 else max(1, round(real / self.people_per_agent))

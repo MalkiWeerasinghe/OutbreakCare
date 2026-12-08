@@ -36,8 +36,9 @@ class SurveillanceAgent(Agent):
         for z in range(len(cfg.ZONES)):
             z7 = sum(day[z] for day in self.zone_history[-7:]) / 7
             zone_rates.append(z7 / self.model.zone_population[z] * 100_000)
+        min_cases = max(2, round(250 / self.model.settings.people_per_agent))  # ~250 real cases in a week
         hotspots = [z for z, r in enumerate(zone_rates)
-                    if r >= max(2 * rate, 30) and sum(day[z] for day in self.zone_history[-7:]) >= 5]
+                    if r >= max(2 * rate, 30) and sum(day[z] for day in self.zone_history[-7:]) >= min_cases]
 
         ward = icu = ward_cap = icu_cap = 0
         for h in self.model.directory["hospital"]:
@@ -82,14 +83,14 @@ class VaccinationAgent(Agent):
     def on_request(self, msg: ACLMessage) -> None:
         if msg.content.get("action") != "allocate-doses":
             return
-        doses = self.model.settings.vaccine_doses_per_week
+        doses = self.model.vaccine_doses_per_week
         alloc = _round_allocation(self._population_allocation(doses), doses)
         self.negotiations.append({"day": self.day, "round": 1, "allocation": dict(alloc), "event": "proposed (by population)"})
         self.reply(msg, Performative.PROPOSE, {"allocation": alloc, "round": 1})
 
     def on_reject_proposal(self, msg: ACLMessage) -> None:
         """MOH wants more for hotspots: move the offer halfway towards its demand."""
-        doses = self.model.settings.vaccine_doses_per_week
+        doses = self.model.vaccine_doses_per_week
         hot = set(msg.content["hotspots"])
         desired = msg.content["desired_share"]
         rnd = msg.content["round"] + 1

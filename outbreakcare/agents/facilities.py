@@ -204,7 +204,7 @@ class Ambulance(Agent):
     def __init__(self, name, model, base_zone):
         super().__init__(name, model)
         self.base_zone = base_zone
-        self.trips_left = cfg.AMBULANCE_TRIPS_PER_DAY
+        self.trips_left = 0          # set by the model once capacities are known
         self.cnp = ContractNetManager(self)
         self.direct: dict[str, int] = {}
 
@@ -214,7 +214,7 @@ class Ambulance(Agent):
         super().receive(msg)
 
     def step(self) -> None:
-        self.trips_left = cfg.AMBULANCE_TRIPS_PER_DAY
+        self.trips_left = self.model.ambulance_trips_per_day
 
     def on_request(self, msg: ACLMessage) -> None:
         c = msg.content

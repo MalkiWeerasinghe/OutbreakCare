@@ -72,7 +72,7 @@ class MessageAgent(mesa.Agent):
     agent_type = "message"
     MAX_ROUNDS = 50   # protects against endless conversations within one day
 
-    def __init__(self, model, log_citizen_messages: bool = False):
+    def __init__(self, model, log_citizen_messages: bool = True):
         super().__init__(model)
         self.agents: dict[str, Any] = {}
         self.queue: deque[ACLMessage] = deque()
@@ -98,6 +98,8 @@ class MessageAgent(mesa.Agent):
                 "protocol": msg.protocol,
                 "conversation": msg.conversation_id,
                 "content": _summarise(msg.content),
+                "data": {k: (list(v) if isinstance(v, (list, tuple)) else v)
+                         for k, v in msg.content.items()},
             })
 
     def dispatch(self) -> int:

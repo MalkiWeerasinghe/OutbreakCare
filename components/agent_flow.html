@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --ink:#191919; --ink2:#666666; --grid:#e7e7e7; --axis:#c2c2c2; --accent:#257de0; --wash:#eef4fd; }
+  * { box-sizing: border-box; }
+  html { overflow:hidden; }   /* the frame grows to fit, so no inner scrollbar */
+  body { margin:0; font-family: system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:#fff; }
+  .bar { display:flex; gap:8px; align-items:center; margin:0 0 12px; flex-wrap:wrap; padding:8px 10px;
+         background:#f3f6fb; border:1px solid var(--grid); border-radius:12px; }
+  .bar .spacer { flex:1; }
+  button, select { font:inherit; font-size:14px; border:1px solid var(--axis); background:#fff; color:var(--ink);
+                   border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button:hover:not(:disabled) { background:var(--wash); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); min-width:96px;
+                   box-shadow:0 2px 6px rgba(37,125,224,.3); font-weight:600; }
+  button.primary:hover { background:#1b64be; }
+  button:disabled { opacity:.4; cursor:default; }
+  input[type=range] { flex:1; min-width:160px; accent-color:var(--accent); }
+  .daylabel { font-weight:600; min-width:70px; font-variant-numeric:tabular-nums; }
+  .wrap { display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; }
+  .stage { flex:0 1 auto; width:min(100%, var(--mapw, 100%)); min-width:0; border:1px solid var(--grid); border-radius:14px; overflow:hidden; box-shadow:0 2px 12px rgba(25,25,25,.06); }
+  svg { display:block; width:100%; height:auto; }
+  .side { flex:1 1 300px; min-width:280px; display:flex; flex-direction:column; gap:10px; }
+  .card { border:1px solid var(--grid); border-radius:14px; padding:12px 14px; background:#fff;
+          box-shadow:0 2px 12px rgba(25,25,25,.06); }
+  .card h3 { margin:2px 0 6px; font-size:16px; }
+  .card p { margin:0; font-size:14px; line-height:1.45; color:var(--ink); }
+  .muted { color:var(--ink2); font-size:12px; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:3px 10px; font-size:13px; }
+  .kv b { font-weight:600; font-variant-numeric:tabular-nums; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px; color:var(--ink2); margin-top:10px; }
+  .legend i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+  .nodename { font-size:12px; font-weight:600; fill:var(--ink); paint-order:stroke; stroke:#fff; stroke-width:3px; stroke-linejoin:round; }
+  .nodesub { font-size:11.5px; fill:var(--ink2); }
+  .msglabel { font-size:11.5px; font-weight:600; fill:var(--ink); }
+  .node { transition: opacity .35s; }
+  .probhead { display:flex; justify-content:space-between; gap:8px; font-size:12px; font-weight:600; margin-bottom:6px; }
+  .eplist { list-style:none; margin:0; padding:0; max-height:var(--listh, 390px); overflow:auto; }
+  .ep { display:flex; gap:8px; padding:6px 6px; border-radius:8px; font-size:13px; line-height:1.4; }
+  .ep + .ep { margin-top:2px; }
+  .ep .icon { flex:0 0 20px; height:20px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+              font-size:11px; font-weight:700; color:#fff; background:#d0d0d0; margin-top:1px; }
+  .ep.pending { color:var(--ink2); }
+  .ep.active { background:var(--wash); }
+  .ep.active .icon { background:var(--accent); }
+  .ep.solved .icon { background:#1e9e57; } .ep.partly .icon { background:#c98204; }
+  .ep.unsolved .icon { background:#d93a2b; } .ep.info .icon { background:#9a9a9a; }
+  .ep.user { border:1.5px dashed var(--accent); }
+  .ep .res { font-size:12.5px; margin-top:2px; color:var(--ink); }
+  .tag { display:inline-block; font-size:10.5px; font-weight:700; border-radius:999px; padding:0 7px; margin-left:6px; vertical-align:1px; }
+  .tag.solved { background:#e3f4ea; color:#17804a; } .tag.partly { background:#fbf0d9; color:#8a5a00; }
+  .tag.unsolved { background:#fbe5e2; color:#b0281b; } .tag.info { background:#f0f0f0; color:#666; }
+  .roomtitle { font-size:11px; font-weight:700; letter-spacing:.06em; fill:#555; }
+  .roomsub { font-size:11.5px; fill:#888; }
+  .zonename { font-size:12.5px; font-weight:700; fill:var(--ink); }
+  .zonecode { font-size:11.5px; font-weight:400; fill:var(--ink2); }
+  .zoneactive { font-size:11px; font-weight:600; fill:#c4501a; font-variant-numeric:tabular-nums; }
+  .zoneiso { font-size:10px; font-weight:700; letter-spacing:.05em; fill:#f47230; }
+  .nodename.small { font-size:11.5px; }
+  .badge { font-size:13px; font-weight:700; fill:#fff; }
+  .bubbletext { font-size:13px; font-weight:600; fill:var(--ink); }
+  .alarm { animation: alarm 1.1s ease-in-out infinite; }
+  @keyframes alarm { 0%,100% { stroke-opacity:1; stroke-width:4; } 50% { stroke-opacity:.35; stroke-width:9; } }
+           color:var(--ink2); background:#fff; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="wrap">
+  <div class="stage"><svg id="svg" viewBox="0 0 1000 723" role="img" aria-label="Map of the area with agents passing messages"></svg></div>
+  <div class="side" id="side"></div>
+</div>
+<div class="legend" id="legend"></div>
+<script>
+const P = __PAYLOAD__;
+document.getElementById("svg").setAttribute("viewBox", `0 0 ${P.width} ${P.height}`);
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("svg");
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function h(tag, attrs = {}, html = "") {
+  const e = document.createElement(tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  e.innerHTML = html;
+  return e;
+}
+const GLYPHS = {
+  person: '<circle cx="12" cy="7" r="4.2"/><path d="M3.5 22c0-4.7 3.8-8.5 8.5-8.5s8.5 3.8 8.5 8.5z"/>',
+  crowd: '<circle cx="6" cy="9" r="2.8"/><circle cx="18" cy="9" r="2.8"/><circle cx="12" cy="6.5" r="3.4"/>' +
+         '<path d="M0.5 21c0-3.2 2.4-5.8 5.5-5.8 1 0 2 .3 2.8.8A6.8 6.8 0 0 1 12 12.5c1.3 0 2.4.4 3.2 1.1.8-.5 1.8-.8 2.8-.8 3.1 0 5.5 2.6 5.5 5.8v.4H.5z"/>',
+  cross: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
+  flask: '<path d="M8.5 2h7v2h-1.2v5.3l5.6 9.6A2 2 0 0 1 18.2 22H5.8a2 2 0 0 1-1.7-3.1l5.6-9.6V4H8.5z"/>',
+  house: '<path d="M12 2.5l10.5 9.3h-3V21h-5.2v-6h-4.6v6H4.5v-9.2h-3z"/>',
+  syringe: '<path d="M16.5 1.5l6 6-1.8 1.8-1-1-8.4 8.4-4-4 8.4-8.4-1-1z"/><path d="M6.2 13.8l4 4L6 22H2v-4z"/>',
+  van: '<path d="M1 6h13.5v4h4L23 14.5V18h-2a2.7 2.7 0 0 1-5.4 0H8.4a2.7 2.7 0 0 1-5.4 0H1z"/>',
+  chart: '<path d="M2.5 21V11h4.5v10zm7.2 0V3.5h4.6V21zm7.3 0v-7h4.5v7z"/>',
+};
+
+// ---------------------------------------------------------------- stage: the map
+// Control room strip on top (agents that cover the whole division), then the 9 areas.
+// Citizens are the dots; local agents stand in their own area.
+const mapLayer = el("g", {}, svg);
+const dotLayer = el("g", {}, svg);
+const edgeLayer = el("g", {}, svg);
+const nodeLayer = el("g", {}, svg);
+const msgLayer = el("g", {}, svg);
+
+el("rect", { x: 0, y: 0, width: P.width, height: P.roomH - 4, rx: 10, fill: "#f4f6f9" }, mapLayer);
+el("text", { class: "roomtitle", x: 14, y: 22 }, mapLayer).textContent = "CONTROL ROOM";
+el("text", { class: "roomsub", x: 14, y: 38 }, mapLayer).textContent = "covers the whole division";
+const zoneEls = P.zones.map((z) => {
+  const [x, y, w, hh] = z.box;
+  const g = el("g", {}, mapLayer);
+  const rect = el("rect", { x: x + 3, y: y + 3, width: w - 6, height: hh - 6, rx: 8, fill: "#fff",
+                            stroke: "#c2c2c2", "stroke-width": 1 }, g);
+  const name = el("text", { class: "zonename", x: x + 12, y: y + 21 }, g);
+  name.textContent = z.name;
+  const code = el("tspan", { class: "zonecode", dx: 6 }, name); code.textContent = z.code;
+  const active = el("text", { class: "zoneactive", x: x + w - 12, y: y + 21, "text-anchor": "end" }, g);
+  const iso = el("text", { class: "zoneiso", x: x + w - 12, y: y + 36, "text-anchor": "end" }, g);
+  return { rect, active, iso, name: z.name };
+});
+const DOT = { s: "#d4d4d4", i: "#f47230", r: "#257de0", d: "#191919" };
+const dotPaths = {};
+for (const k of ["s", "r", "d", "i"]) {           // infected drawn last, on top
+  dotPaths[k] = el("path", { fill: "none", stroke: DOT[k], "stroke-width": k === "s" ? 2.6 : 3.4,
+                             "stroke-linecap": "round" }, dotLayer);
+}
+function drawMap(d) {
+  const st = P.states[d] || "";
+  drawIsolation(d - 1);              // borders as the day starts; they change when the Coordinator decides
+  const parts = { s: [], i: [], r: [], d: [] };
+  for (let j = 0; j < st.length; j++) parts[st[j]].push(`M${P.dots.x[j]} ${P.dots.y[j]}h0`);
+  for (const k in parts) dotPaths[k].setAttribute("d", parts[k].join(""));
+  zoneEls.forEach((z, i) => {
+    z.active.textContent = `${((P.zoneActive[d] || [])[i] || 0).toLocaleString()} infected`;
+  });
+}
+function drawIsolation(d) {
+  const isolated = new Set(((P.context[d] || {}).isolated || "").split(", ").filter(Boolean));
+  zoneEls.forEach((z) => {
+    const iso = isolated.has(z.name);
+    z.rect.setAttribute("stroke", iso ? "#f47230" : "#c2c2c2");
+    z.rect.setAttribute("stroke-width", iso ? 3 : 1);
+    z.rect.setAttribute("stroke-dasharray", iso ? "7 5" : "");
+    z.iso.textContent = iso ? "ISOLATED" : "";
+  });
+}
+
+const nodes = {};
+for (const n of P.nodes) {
+  const g = el("g", { class: "node", transform: `translate(${n.x},${n.y})` }, nodeLayer);
+  if (n.kind === "area") {                        // invisible anchor for citizens' messages
+    const ring = el("circle", { r: 14, fill: "none", stroke: n.color, "stroke-width": 3, opacity: 0 }, g);
+    const title = el("title", {}, g); title.textContent = `Citizens of ${n.label}`;
+    nodes[n.id] = { ...n, g, ring, r: 6 };
+    continue;
+  }
+  const r = n.r;
+  const ring = el("circle", { r: r + 7, fill: "none", stroke: n.color, "stroke-width": 3, opacity: 0 }, g);
+  el("circle", { r, fill: n.color, stroke: "#fff", "stroke-width": 2 }, g);
+  const s = (r * 1.2) / 24;
+  const glyph = el("g", { transform: `translate(${-12 * s},${-12 * s}) scale(${s})`, fill: "#fff" }, g);
+  glyph.innerHTML = GLYPHS[n.glyph] || GLYPHS.person;
+  const big = r > 20;
+  el("text", { class: big ? "nodename" : "nodename small", y: r + (big ? 15 : 13), "text-anchor": "middle" }, g).textContent = n.label;
+  if (big) el("text", { class: "nodesub", y: r + 28, "text-anchor": "middle" }, g).textContent = n.sub;
+  const title = el("title", {}, g); title.textContent = `${n.full}: ${n.sub} (${P.roles[n.role].label})`;
+  nodes[n.id] = { ...n, g, ring, r };
+}
+
+const legend = $("legend");
+legend.appendChild(h("span", {}, "<b>Citizens (dots):</b>"));
+for (const [k, lab] of [["s", "not infected"], ["i", "infected"], ["r", "recovered"], ["d", "died"]]) {
+  legend.appendChild(h("span", {}, `<i style="background:${DOT[k]}"></i>${lab}`));
+}
+legend.appendChild(h("span", {}, "<b>Agents:</b>"));
+for (const key of ["request", "resource", "coordinator", "support"]) {
+  legend.appendChild(h("span", {}, `<i style="background:${P.roles[key].color}"></i>${P.roles[key].label}`));
+}
+legend.appendChild(h("span", {}, "· Moving dot = a FIPA ACL message, coloured by its sender · ×N = N messages · orange dashed border = area isolated"));
+legend.appendChild(h("span", {}, '<b style="color:#d93a2b">!</b> red = a problem is noticed · <b style="color:#1e9e57">✓</b> green = solved · <b style="color:#c98204">!</b> amber = partly solved, or a facility that is full · <b style="color:#d93a2b">✗</b> = not solved'));
+
+function curve(a, b, bend) {
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+  return `M${a.x},${a.y} Q${mx - (dy / len) * bend},${my + (dx / len) * bend} ${b.x},${b.y}`;
+}
+function pulse(node) {
+  node.ring.setAttribute("opacity", 1);
+  node.ring.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.35)" }],
+                    { duration: 700, easing: "ease-out" });
+  setTimeout(() => node.ring.setAttribute("opacity", 0), 700);
+}
+const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+// Animate one message from sender to receiver. Resolves when it arrives.
+function sendMsg(m, duration, keepTrace) {
+  const a = nodes[m.from], b = nodes[m.to];
+  if (!a || !b) return Promise.resolve();
+  const path = el("path", { d: curve(a, b, 34), fill: "none", stroke: a.color, "stroke-width": 2,
+                            "stroke-dasharray": "6 5", opacity: 0.85 }, edgeLayer);
+  const L = path.getTotalLength();
+  const start = a.r + 4, end = Math.max(start, L - b.r - 4);
+  const env = el("g", {}, msgLayer);
+  const dot = el("circle", { r: 7, fill: a.color, stroke: "#fff", "stroke-width": 2 }, env);
+  const tag = el("g", {}, env);
+  const label = el("text", { class: "msglabel", "text-anchor": "middle", y: -17 }, tag);
+  label.textContent = m.perf + (m.label ? " · " + m.label : "") + (m.count > 1 ? `  ×${m.count}` : "");
+  const bb = label.getBBox();
+  tag.insertBefore(el("rect", { x: bb.x - 7, y: bb.y - 3, width: bb.width + 14, height: bb.height + 6, rx: 9,
+                                fill: "#fff", stroke: a.color, "stroke-width": 1.5 }), label);
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    let finished = false;
+    // finish on a timer too, so a paused animation (hidden tab) never stalls the replay
+    const guard = setTimeout(() => frame(t0 + duration), duration + 120);
+    function frame(now) {
+      if (finished) return;
+      const p = Math.min(1, (now - t0) / duration);
+      const pt = path.getPointAtLength(start + ease(p) * (end - start));
+      dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+      const half = bb.width / 2 + 10;   // keep the label inside the canvas
+      const tx = Math.min(P.width - half, Math.max(half, pt.x)), ty = Math.max(bb.height + 8, pt.y);
+      tag.setAttribute("transform", `translate(${tx},${ty})`);
+      if (p < 1) { requestAnimationFrame(frame); return; }
+      finished = true; clearTimeout(guard);
+      pulse(b);
+      env.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 350 });
+      setTimeout(() => env.remove(), 340);
+      if (keepTrace) { path.setAttribute("opacity", 0.35); path.removeAttribute("stroke-dasharray"); }
+      else { path.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 900 }); setTimeout(() => path.remove(), 880); }
+      resolve();
+    }
+    requestAnimationFrame(frame);
+  });
+}
+function clearTraces() { edgeLayer.innerHTML = ""; msgLayer.innerHTML = ""; }
+function focusOn(ids) {
+  for (const id in nodes) nodes[id].g.style.opacity = !ids || ids.has(id) ? 1 : 0.25;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------------------------------------------------------------- problem status on agents
+const RED = "#d93a2b", GREEN = "#1e9e57", AMBER = "#c98204";
+const STATE = {
+  problem: { color: RED, badge: "!", pulse: true },
+  solved: { color: GREEN, badge: "✓" },
+  partly: { color: AMBER, badge: "!" },
+  unsolved: { color: RED, badge: "✗" },
+  info: { color: "#8a8a8a", badge: "i" },
+  new: { color: "#257de0", badge: "+", pulse: true },
+};
+const bubbleLayer = el("g", {}, svg);
+for (const id in nodes) {             // a status ring and badge on every node, hidden until used
+  const n = nodes[id];
+  if (n.kind === "area") {            // an area lights up as a whole
+    const [x, y, w, hh] = n.box;
+    n.status = el("rect", { x: x + 3 - n.x, y: y + 3 - n.y, width: w - 6, height: hh - 6, rx: 8, fill: "none",
+                            "stroke-width": 4, opacity: 0 }, n.g);
+    n.badge = el("g", { transform: `translate(${x + w - 20 - n.x},${y + 50 - n.y})`, opacity: 0 }, n.g);
+  } else {
+    n.status = el("circle", { r: n.r + 6, fill: "none", "stroke-width": 4, opacity: 0 }, n.g);
+    n.badge = el("g", { transform: `translate(${n.r * 0.75},${-n.r * 0.75})`, opacity: 0 }, n.g);
+  }
+  n.badgeDot = el("circle", { r: 10, stroke: "#fff", "stroke-width": 2 }, n.badge);
+  n.badgeText = el("text", { class: "badge", y: 4.5, "text-anchor": "middle" }, n.badge);
+}
+function setStatus(id, state) {
+  const n = nodes[id];
+  if (!n) return;
+  const st = STATE[state];
+  n.status.setAttribute("opacity", st ? 1 : 0);
+  n.badge.setAttribute("opacity", st ? 1 : 0);
+  n.status.classList.toggle("alarm", !!(st && st.pulse));
+  if (!st) return;
+  n.status.setAttribute("stroke", st.color);
+  n.badgeDot.setAttribute("fill", st.color);
+  n.badgeText.textContent = st.badge;
+}
+function clearStatus() { for (const id in nodes) setStatus(id, null); bubbleLayer.innerHTML = ""; }
+function wrap(text, max) {
+  const lines = [];
+  let line = "";
+  for (const w of text.split(" ")) {
+    if ((line + " " + w).trim().length > max && line) { lines.push(line); line = w; }
+    else line = (line + " " + w).trim();
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+// Speech bubble next to an agent: what it noticed, or how it ended.
+function bubble(id, text, state) {
+  const n = nodes[id];
+  if (!n || !text) return;
+  const c = STATE[state].color;
+  const g = el("g", {}, bubbleLayer);
+  const t = el("text", { class: "bubbletext", "text-anchor": "middle" }, g);
+  wrap(text, 28).forEach((ln, i) => { const s = el("tspan", { x: 0, dy: i ? 16 : 0 }, t); s.textContent = ln; });
+  const bb = t.getBBox();
+  const w = bb.width + 22, hgt = bb.height + 14;
+  const above = n.y - n.r - 22 - hgt > 8;
+  const cy = above ? n.y - n.r - 18 - hgt : n.y + n.r + 44;       // below the name when there is no room above
+  const cx = Math.min(P.width - w / 2 - 6, Math.max(w / 2 + 6, n.x));
+  const tipX = Math.min(cx + w / 2 - 14, Math.max(cx - w / 2 + 14, n.x));
+  const tip = above ? `M${tipX - 8},${cy + hgt} L${tipX},${cy + hgt + 10} L${tipX + 8},${cy + hgt}`
+                    : `M${tipX - 8},${cy} L${tipX},${cy - 10} L${tipX + 8},${cy}`;
+  g.insertBefore(el("path", { d: tip, fill: "#fff", stroke: c, "stroke-width": 2 }), t);
+  g.insertBefore(el("rect", { x: cx - w / 2, y: cy, width: w, height: hgt, rx: 10, fill: "#fff", stroke: c, "stroke-width": 2 }), t);
+  g.insertBefore(el("rect", { x: tipX - 7, y: above ? cy + hgt - 2.5 : cy - 0.5, width: 14, height: 3, fill: "#fff" }), t);
+  t.setAttribute("transform", `translate(${cx},${cy + 7 - bb.y})`);
+  g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+}
+
+// ---------------------------------------------------------------- live replay, problem by problem
+// Each day is a list of episodes: an agent notices a problem (red), the agents
+// exchange the messages that handle it, and it ends solved (green), partly
+// solved (amber) or unsolved (red). Grey episodes are routine reports.
+function liveMode() {
+  const bar = $("bar"), side = $("side");
+  const last = P.days.length - 1;
+  const bPlay = h("button", { class: "primary" }, "▶ Play");
+  const bStep = h("button", { title: "Play the next problem only" }, "Next problem ▶");
+  const bDay = h("button", { title: "Skip to the next day" }, "Next day ⏭");
+  const dayLabel = h("span", { class: "daylabel" });
+  const range = h("input", { type: "range", min: 0, max: last, value: Math.min(P.startDay, last) });
+  const jump = h("select", { title: "Jump to an interesting day" },
+    '<option value="">Jump to…</option>' + P.jumps.map(([lab, d]) => `<option value="${d}">Day ${d}: ${lab}</option>`).join(""));
+  const speed = h("select", { title: "Replay speed" },
+    '<option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>');
+  bar.append(bPlay, bStep, bDay, dayLabel, range, jump, speed);
+
+  const ctx = h("div", { class: "card" });
+  const probCard = h("div", { class: "card" });
+  side.append(probCard, ctx);
+
+  let day = +range.value, ep = 0, playing = false, token = 0;
+  const k = () => parseFloat(speed.value);
+  const ICON = { solved: "✓", partly: "!", unsolved: "✗", info: "i" };
+  const WORD = { solved: "Solved", partly: "Partly solved", unsolved: "Not solved", info: "Routine" };
+
+  function renderContext() {
+    const c = P.context[day] || {};
+    ctx.innerHTML = `<div class="muted" style="margin-bottom:6px">Situation at the end of day ${day}</div><div class="kv">
+      <span>Policy</span><b>${c.policy || "-"}</b>
+      <span>Isolated areas</span><b>${c.isolated || "none"}</b>
+      <span>Active infections</span><b>${(c.active || 0).toLocaleString()}</b>
+      <span>Confirmed today</span><b>${(c.confirmed || 0).toLocaleString()}</b>
+      <span>Ward / ICU beds</span><b>${c.ward} · ${c.icu}</b>
+      <span>Deaths so far</span><b>${(c.dead || 0).toLocaleString()}</b></div>`;
+  }
+  function renderProblems(activeState) {
+    const eps = P.days[day] || [];
+    const items = eps.map((e, i) => {
+      const done = i < ep, active = i === ep && activeState;
+      const cls = done ? e.status : active ? "active" : "pending";
+      const icon = done ? ICON[e.status] : active ? "…" : "";
+      const body = done ? `<div class="res">${e.result}</div>`
+                 : active ? `<div class="res muted">${e.user ? "A new agent arrives…" : activeState === "alert" ? "Problem noticed…" : "Agents are working on it…"}</div>` : "";
+      const tag = done ? `<span class="tag ${e.status}">${WORD[e.status]}</span>` : "";
+      return `<li class="ep ${cls}${e.user ? " user" : ""}"><span class="icon">${icon}</span><div><b>${e.title}</b>${tag}${body}</div></li>`;
+    }).join("");
+    probCard.innerHTML = `<div class="probhead"><span>Day ${day} · today's problems</span><span class="muted">${(P.totals[day] || 0).toLocaleString()} messages</span></div>
+      <ol class="eplist">${items || '<li class="muted">A quiet day: no messages.</li>'}</ol>`;
+    const act = probCard.querySelector(".ep.active");
+    if (act) act.scrollIntoView({ block: "nearest" });
+  }
+  function setDay(d) {
+    token++;
+    day = d; ep = 0;
+    range.value = d; dayLabel.textContent = `Day ${d}`;
+    clearTraces(); clearStatus(); focusOn(null);
+    for (const id in nodes) nodes[id].g.style.display = (nodes[id].joined || 0) > d ? "none" : "";  // not here yet
+    drawMap(d);
+    renderContext(); renderProblems(null);
+  }
+  async function playEpisode(my) {
+    const e = (P.days[day] || [])[ep];
+    if (!e) return false;
+    clearTraces(); clearStatus();
+    const ids = new Set([...e.alerts.map((a) => a.agent), ...e.msgs.flatMap((m) => [m[0], m[1]])]);
+    focusOn(ids);
+    // 1. the problem is noticed
+    if (e.alerts.length) {
+      const first = e.user ? "new" : "problem";        // your own change: a new agent arrives
+      e.alerts.forEach((a) => setStatus(a.agent, first));
+      e.alerts.slice(0, 3).forEach((a) => bubble(a.agent, a.says, first));
+      renderProblems("alert");
+      await sleep(1300 / k());
+      if (my !== token) return false;
+      bubbleLayer.innerHTML = "";
+    }
+    // 2. the agents work on it
+    renderProblems("work");
+    const gap = Math.min(420, 5000 / Math.max(1, e.msgs.length));
+    await Promise.all(e.msgs.map(([from, to, perf, label, count], j) =>
+      sleep((j * gap) / k()).then(() => my === token && sendMsg({ from, to, perf, label, count }, 950 / k(), true))));
+    if (my !== token) return false;
+    // 3. the outcome
+    // a facility that was full stays amber: the problem was solved by the others, it is still full
+    e.alerts.forEach((a) => setStatus(a.agent, a.says.startsWith("Full") && e.status === "solved" ? "partly" : e.status));
+    if (e.kind === "policy") drawIsolation(day);      // a hotspot is isolated (or released) right now
+    if (e.alerts.length) bubble(e.alerts[0].agent, e.short, e.status);
+    ep++;
+    renderProblems(null);
+    await sleep(Math.max(1400, e.result.length * 16) / k());
+    return my === token;
+  }
+  async function run() {
+    const my = ++token;
+    while (playing && my === token) {
+      if (ep < (P.days[day] || []).length) {
+        if (!(await playEpisode(my))) return;
+      } else if (day < last) {
+        await sleep(700 / k());
+        if (my !== token || !playing) return;
+        setDay(day + 1);
+        token = my;                         // setDay bumps the token; keep this run alive
+      } else {
+        playing = false; render(); return;
+      }
+    }
+  }
+  function render() {
+    const atEnd = day >= last && ep >= (P.days[day] || []).length;
+    bPlay.textContent = playing ? "⏸ Pause" : atEnd ? "↻ Replay" : "▶ Play";
+  }
+  function pause() { playing = false; token++; render(); }
+  bPlay.onclick = () => {
+    if (playing) { pause(); return; }
+    if (day >= last && ep >= (P.days[day] || []).length) setDay(0);
+    playing = true; render(); run();
+  };
+  bStep.onclick = async () => {
+    pause();
+    if (ep >= (P.days[day] || []).length && day < last) setDay(day + 1);
+    const my = ++token;
+    await playEpisode(my);
+    render();
+  };
+  bDay.onclick = () => { pause(); if (day < last) setDay(day + 1); render(); };
+  range.oninput = () => { const was = playing; pause(); setDay(+range.value); if (was) { playing = true; render(); run(); } };
+  jump.onchange = () => {
+    if (jump.value === "") return;
+    const was = playing; pause(); setDay(+jump.value); jump.value = "";
+    if (was) { playing = true; render(); run(); }
+  };
+  setDay(day); render();
+}
+
+liveMode();
+
+// Size the map so the whole grid fits in the browser window without scrolling.
+function fitToWindow() {
+  let vh;
+  try { vh = window.parent.innerHeight; } catch (e) { vh = 0; }
+  if (!vh) vh = window.screen.availHeight - 150;
+  const room = vh - $("bar").offsetHeight - 140;         // leave room for Streamlit's top bar and page margins
+  const mapH = Math.max(420, room);
+  document.documentElement.style.setProperty("--mapw", Math.round(mapH * P.width / P.height) + "px");
+  document.documentElement.style.setProperty("--listh", Math.max(200, mapH - 300) + "px");
+}
+fitToWindow();
+try { window.parent.addEventListener("resize", fitToWindow); } catch (e) { window.addEventListener("resize", fitToWindow); }
+</script>
+</body>
+</html>
